@@ -8,6 +8,7 @@ MAIL_BIN := bin/mail-mcp
 install:
 	swift build -c release
 	mkdir -p bin
+	rm -f $(BIN) $(MAIL_BIN)
 	cp "$$(swift build -c release --show-bin-path)/reminders-calendar-mcp" $(BIN)
 	codesign -s - -f --identifier local.reminders-calendar-mcp $(BIN)
 	cp "$$(swift build -c release --show-bin-path)/mail-mcp" $(MAIL_BIN)
