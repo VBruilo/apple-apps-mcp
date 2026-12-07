@@ -35,6 +35,12 @@ let package = Package(
                     "-Xlinker", infoPlist,
                 ])
             ]
-        )
+        ),
+        .executableTarget(
+            name: "mail-mcp",
+            dependencies: ["MCPCommon", .product(name: "MCP", package: "swift-sdk")],
+            path: "Sources/MailMCP",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )
