@@ -1,6 +1,9 @@
-# reminders-calendar-mcp + mail-mcp
+# apple-apps-mcp
 
-Zwei lokale MCP-Server in Swift, gebaut aus einem Package:
+Lokale MCP-Server, mit denen Claude auf einem Mac Apple Erinnerungen, Kalender und Mail lesen und bearbeiten kann.
+Alles läuft auf deinem Mac, es geht nichts an einen fremden Server.
+
+Zwei Server in Swift, gebaut aus einem Package:
 
 - `reminders-calendar-mcp`: Apple Erinnerungen und Kalender (EventKit)
 - `mail-mcp`: Apple Mail (über Mail.app, siehe [Mail](#mail))
@@ -26,10 +29,44 @@ Einträge werden immer per ID angesprochen. Bei wiederkehrenden Terminen wählt 
 
 Nur lesbar (in der Erinnerungen- bzw. Kalender-App einrichten): Weckzeiten, Wiederholungen, Orte, Teilnehmer.
 
-## Bauen und installieren
+## Voraussetzungen
+
+- Mac mit macOS 14 (Sonoma) oder neuer
+- Swift 6.1 oder neuer: Xcode aus dem App Store oder nur die Command Line Tools (`xcode-select --install`).
+  Prüfen mit `swift --version`.
+- [Claude Code](https://claude.com/claude-code) (Terminal oder Desktop-App)
+
+Fertige Programme zum Download gibt es nicht: Sie wären nur lokal signiert, und macOS blockiert so etwas nach einem Download.
+Deshalb baust du die Server selbst, das dauert beim ersten Mal ein bis zwei Minuten.
+
+## Installieren
 
 ```bash
-make install          # baut beide, kopiert nach bin/ und signiert mit fester Kennung
+git clone https://github.com/VBruilo/apple-apps-mcp.git
+cd apple-apps-mcp
+make install
+```
+
+`make install` baut beide Server, kopiert sie nach `bin/` und signiert sie mit fester Kennung,
+damit macOS die erteilten Berechtigungen nach einem Neubau behält.
+
+Dann in Claude Code registrieren (gilt für Terminal und Desktop-App), im selben Ordner ausführen:
+
+```bash
+claude mcp add reminders-calendar -s user -- "$(pwd)/bin/reminders-calendar-mcp"
+claude mcp add mail -s user -- "$(pwd)/bin/mail-mcp"
+```
+
+Du brauchst nur einen davon? Dann lass den anderen Befehl weg.
+Claude Code danach neu starten. Beim ersten Zugriff fragt macOS nach Berechtigungen, siehe [Berechtigungen](#berechtigungen).
+
+**Aktualisieren:** im Ordner `git pull` und `make install`, dann Claude Code neu starten.
+
+**Entfernen:** `claude mcp remove reminders-calendar -s user`, `claude mcp remove mail -s user`, dann den Ordner löschen.
+
+## Testen (optional)
+
+```bash
 make test             # Erinnerungen/Kalender: Lesetest über stdio
 make test-write       # zusätzlich: temporäre Liste/Termin anlegen, ändern, löschen
 make test-mail        # Mail: Lesetest (gibt keine Betreffs oder Absender aus)
@@ -37,12 +74,8 @@ make test-mail-write  # zusätzlich: Nachricht ungelesen/gelesen, Papierkorb→A
                       # zwei Entwürfe an dich selbst (nicht gesendet, danach in Mail schließen und löschen)
 ```
 
-Registrieren in Claude Code (gilt für Terminal und Desktop-App):
-
-```bash
-claude mcp add reminders-calendar -s user -- /Users/vbruilo/Coding/private/reminders_cal_mcp/bin/reminders-calendar-mcp
-claude mcp add mail -s user -- /Users/vbruilo/Coding/private/reminders_cal_mcp/bin/mail-mcp
-```
+Die Schreibtests arbeiten mit echten Daten: Sie legen temporäre Einträge an und löschen sie wieder,
+der Mail-Test verschiebt eine echte Nachricht kurz und zurück und öffnet Entwürfe. Normalerweise reichen `make test` und `make test-mail`.
 
 ## Berechtigungen
 
