@@ -1,5 +1,6 @@
 @preconcurrency import EventKit
 import Foundation
+import MCPCommon
 
 /// All EventKit access goes through this actor, so calls are serialized.
 actor EventKitService {

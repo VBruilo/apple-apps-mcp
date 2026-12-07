@@ -1,36 +1,18 @@
 import Foundation
 import MCP
+import MCPCommon
 
 // MARK: - Schema helpers
 
-private func object(_ properties: [String: Value], required: [String] = []) -> Value {
-    .object([
-        "type": "object",
-        "properties": .object(properties),
-        "required": .array(required.map { .string($0) }),
-        "additionalProperties": false,
-    ])
-}
+private func object(_ p: [String: Value], required: [String] = []) -> Value { Schema.object(p, required: required) }
+private func string(_ d: String) -> Value { Schema.string(d) }
+private func choice(_ v: [String], _ d: String) -> Value { Schema.choice(v, d) }
+private func boolean(_ d: String) -> Value { Schema.boolean(d) }
+private func integer(_ d: String) -> Value { Schema.integer(d) }
 
-private func string(_ description: String) -> Value {
-    .object(["type": "string", "description": .string(description)])
-}
-
-private func choice(_ values: [String], _ description: String) -> Value {
-    .object(["type": "string", "enum": .array(values.map { .string($0) }), "description": .string(description)])
-}
-
-private func boolean(_ description: String) -> Value {
-    .object(["type": "boolean", "description": .string(description)])
-}
-
-private func integer(_ description: String) -> Value {
-    .object(["type": "integer", "minimum": 1, "maximum": 1000, "description": .string(description)])
-}
-
-private let readOnly = Tool.Annotations(readOnlyHint: true, destructiveHint: false, openWorldHint: false)
-private let write = Tool.Annotations(readOnlyHint: false, destructiveHint: false, openWorldHint: false)
-private let destructive = Tool.Annotations(readOnlyHint: false, destructiveHint: true, openWorldHint: false)
+private let readOnly = Tool.Annotations.readOnly
+private let write = Tool.Annotations.write
+private let destructive = Tool.Annotations.destructive
 
 private let dateHelp = "Format: " + Dates.accepted + "."
 private let clearHelp = " Pass an empty string or null to clear it."

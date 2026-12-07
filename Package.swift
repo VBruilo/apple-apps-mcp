@@ -15,9 +15,16 @@ let package = Package(
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "0.12.1")
     ],
     targets: [
+        // Shared by both servers: argument parsing, dates, JSON output, schema builders, stdio runner.
+        .target(
+            name: "MCPCommon",
+            dependencies: [.product(name: "MCP", package: "swift-sdk")],
+            path: "Sources/MCPCommon",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         .executableTarget(
             name: "reminders-calendar-mcp",
-            dependencies: [.product(name: "MCP", package: "swift-sdk")],
+            dependencies: ["MCPCommon", .product(name: "MCP", package: "swift-sdk")],
             path: "Sources/RemindersCalendarMCP",
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
