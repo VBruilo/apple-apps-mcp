@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>local.reminders-calendar-mcp</string>
+	<key>CFBundleName</key>
+	<string>reminders-calendar-mcp</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Der lokale MCP-Server liest und bearbeitet deine Erinnerungen im Auftrag von Claude.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Der lokale MCP-Server liest und bearbeitet deine Erinnerungen im Auftrag von Claude.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Der lokale MCP-Server liest und bearbeitet deine Kalendertermine im Auftrag von Claude.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Der lokale MCP-Server liest und bearbeitet deine Kalendertermine im Auftrag von Claude.</string>
+</dict>
+</plist>
