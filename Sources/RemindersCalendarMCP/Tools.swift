@@ -9,6 +9,7 @@ private func string(_ d: String) -> Value { Schema.string(d) }
 private func choice(_ v: [String], _ d: String) -> Value { Schema.choice(v, d) }
 private func boolean(_ d: String) -> Value { Schema.boolean(d) }
 private func integer(_ d: String) -> Value { Schema.integer(d) }
+private func strings(_ d: String) -> Value { Schema.stringArray(d) }
 
 private let readOnly = Tool.Annotations.readOnly
 private let write = Tool.Annotations.write
@@ -16,11 +17,13 @@ private let destructive = Tool.Annotations.destructive
 
 private let dateHelp = "Format: " + Dates.accepted + "."
 private let clearHelp = " Pass an empty string or null to clear it."
+private let tagsHelp =
+    "Tags without '#', e.g. [\"I2A\"]. Reuse the existing tags from reminders_list_tags; a different case is matched to the existing tag."
 
 /// Hard cap on reminder notes, so agents keep them short and split bigger tasks.
 private let maxReminderNotes = 200
 private let reminderNotesHelp =
-    "Optional. At most 1-2 short lines (max \(maxReminderNotes) characters), only what is needed to act."
+    "Short notes are welcome when they help. At most 1-2 short lines (max \(maxReminderNotes) characters), only what is needed to act."
     + " No advice, tips, weak spots, 'if stuck' hints, lifestyle instructions or file paths."
     + " For multi-step tasks create several reminders instead of a long note."
 
@@ -53,7 +56,7 @@ enum ToolCatalog {
         Tool(
             name: "reminders_list",
             description:
-                "List reminders, sorted by due date. By default only open (not completed) reminders from all lists.",
+                "List reminders with their tags and parent (for subtasks), sorted by due date. By default only open (not completed) reminders from all lists.",
             inputSchema: object([
                 "list": string("Only this list (id or name)."),
                 "include_completed": boolean("Also return completed reminders. Default false."),
@@ -68,6 +71,12 @@ enum ToolCatalog {
             description: "Get one reminder by id.",
             inputSchema: object(["id": string("Reminder id.")], required: ["id"]), annotations: readOnly),
         Tool(
+            name: "reminders_list_tags",
+            description:
+                "List the tags (#hashtags) used by open reminders, with how many reminders and which lists use each."
+                + " Check this before creating reminders so they get the same tags as similar ones.",
+            inputSchema: object([:]), annotations: readOnly),
+        Tool(
             name: "reminders_create",
             description:
                 "Create a reminder. A due date without time is all-day; a due date with time also gets a notification."
@@ -80,6 +89,10 @@ enum ToolCatalog {
                     "notes": string(reminderNotesHelp),
                     "priority": choice(["none", "low", "medium", "high"], "Priority."),
                     "url": string("A URL to attach."),
+                    "tags": strings(tagsHelp),
+                    "parent": string(
+                        "Id of a reminder to put this one under as a subtask (e.g. the course reminder)."
+                            + " The subtask goes into the parent's list."),
                 ], required: ["title"]), annotations: write),
         Tool(
             name: "reminders_update",
@@ -95,6 +108,12 @@ enum ToolCatalog {
                     "priority": choice(["none", "low", "medium", "high"], "New priority."),
                     "url": string("New URL." + clearHelp),
                     "completed": boolean("Mark as completed (true) or open (false)."),
+                    "tags": strings(
+                        "Replaces ALL tags of the reminder; pass the existing ones too to keep them, [] removes all. "
+                            + tagsHelp),
+                    "parent": string(
+                        "Make it a subtask of this reminder id (moves it to the parent's list)." + clearHelp
+                            + " Clearing makes it a top-level reminder again."),
                 ], required: ["id"]), annotations: write),
         Tool(
             name: "reminders_delete",
@@ -187,7 +206,10 @@ enum ToolCatalog {
             try checkReminderNotes(a)
             result = try await ek.createReminder(
                 title: try a.requiredString("title"), list: try a.string("list"), due: try date("due"),
-                notes: try a.string("notes"), priority: try a.string("priority"), url: try a.string("url"))
+                notes: try a.string("notes"), priority: try a.string("priority"), url: try a.string("url"),
+                tags: try a.stringList("tags"), parent: try a.string("parent"))
+        case "reminders_list_tags":
+            result = ["tags": try await ek.reminderTags()]
         case "reminders_update":
             try checkReminderNotes(a)
             result = try await ek.updateReminder(id: try a.requiredString("id"), args: a)

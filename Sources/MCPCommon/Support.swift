@@ -45,6 +45,18 @@ public struct Args {
         return s
     }
 
+    /// A list of strings; a single string is accepted as a one-element list.
+    public func stringList(_ key: String) throws -> [String]? {
+        guard let v = raw[key] else { return nil }
+        if case .null = v { return nil }
+        if let s = v.stringValue { return s.isEmpty ? [] : [s] }
+        guard case .array(let items) = v else { throw ToolError.invalid("'\(key)' must be a list of strings") }
+        return try items.map {
+            guard let s = $0.stringValue else { throw ToolError.invalid("'\(key)' must be a list of strings") }
+            return s
+        }
+    }
+
     public func requiredString(_ key: String) throws -> String {
         guard let s = try string(key), !s.trimmingCharacters(in: .whitespaces).isEmpty else {
             throw ToolError.invalid("'\(key)' is required")

@@ -5,6 +5,7 @@ import MCPCommon
 /// All EventKit access goes through this actor, so calls are serialized.
 actor EventKitService {
     private let store = EKEventStore()
+    private let bridge = ReminderKitBridge()
 
     // MARK: - Access
 
@@ -228,6 +229,7 @@ actor EventKitService {
             : store.predicateForIncompleteReminders(
                 withDueDateStarting: nil, ending: nil, calendars: calendars)
         var items = await fetchReminders(predicate)
+        var tagError: String?
 
         if let q = search?.lowercased(), !q.isEmpty {
             items = items.filter {
@@ -247,24 +249,108 @@ actor EventKitService {
             }
         }
         let total = items.count
-        return [
+        var out: [String: Any] = [
             "total": total,
             "returned": min(total, limit),
-            "reminders": items.prefix(limit).map(reminderInfo),
+            "reminders": withTags(Array(items.prefix(limit)), into: &tagError),
         ]
+        if let tagError { out["tags_error"] = tagError }
+        return out
     }
 
     func getReminder(id: String) async throws -> [String: Any] {
         try await ensureAccess(.reminder)
-        return reminderInfo(try reminder(id: id))
+        var tagError: String?
+        var d = withTags([try reminder(id: id)], into: &tagError)[0]
+        if let tagError { d["tags_error"] = tagError }
+        return d
+    }
+
+    // MARK: - Tags
+
+    /// reminderInfo for each reminder, plus its tags and parent. A read failure is reported, not thrown.
+    private func withTags(_ items: [EKReminder], into tagError: inout String?) -> [[String: Any]] {
+        var infos = items.map(reminderInfo)
+        do {
+            let details = try bridge.details(for: items.map(\.calendarItemIdentifier))
+            for i in infos.indices {
+                let d = details[items[i].calendarItemIdentifier]
+                infos[i]["tags"] = d?.tags ?? []
+                if let pid = d?.parentID {
+                    infos[i]["parent_id"] = pid
+                    infos[i]["parent"] = (store.calendarItem(withIdentifier: pid) as? EKReminder)?.title ?? ""
+                }
+            }
+        } catch {
+            tagError = "\(error)"
+        }
+        return infos
+    }
+
+    /// All tags used by open reminders, with how often and in which lists.
+    func reminderTags() async throws -> [[String: Any]] {
+        try await ensureAccess(.reminder)
+        let items = await fetchReminders(
+            store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil))
+        let details = try bridge.details(for: items.map(\.calendarItemIdentifier))
+        var count: [String: Int] = [:]
+        var lists: [String: Set<String>] = [:]
+        for r in items {
+            for t in details[r.calendarItemIdentifier]?.tags ?? [] {
+                count[t, default: 0] += 1
+                lists[t, default: []].insert(r.calendar?.title ?? "")
+            }
+        }
+        return count.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }.map {
+            ["tag": $0, "open_reminders": count[$0] ?? 0, "lists": (lists[$0] ?? []).sorted()]
+        }
+    }
+
+    private func knownTags() async -> [String] {
+        (try? await reminderTags().compactMap { $0["tag"] as? String }) ?? []
+    }
+
+    /// Resolves a parent reminder id for a subtask. Subtasks live in their parent's list.
+    private func parentReminder(_ id: String) throws -> EKReminder {
+        guard let p = store.calendarItem(withIdentifier: id) as? EKReminder else {
+            throw ToolError.notFound("parent reminder '\(id)'")
+        }
+        // Checked before anything is saved: Reminders only has one level of subtasks.
+        if try bridge.details(for: [p.calendarItemIdentifier])[p.calendarItemIdentifier]?.parentID != nil {
+            throw ToolError.invalid("'\(id)' is itself a subtask; subtasks cannot have subtasks")
+        }
+        return p
+    }
+
+    /// After the EventKit save: sets parent and tags through ReminderKit, then returns the full info.
+    /// `parent`: nil = leave as is, .some(nil) = make top-level, .some(id) = make subtask of id.
+    private func applyExtras(parent: String??, tags: [String]?, to r: EKReminder) async throws -> [String: Any] {
+        let id = r.calendarItemIdentifier
+        do {
+            if let parent { try bridge.setParent(parent, for: id) }
+            if let tags { _ = try bridge.setTags(tags, for: id, knownTags: await knownTags()) }
+        } catch {
+            throw ToolError.failed("reminder '\(id)' was saved, but setting parent/tags failed: \(error)")
+        }
+        var err: String?
+        var d = withTags([r], into: &err)[0]
+        if let err { d["tags_error"] = err }
+        return d
     }
 
     func createReminder(
-        title: String, list: String?, due: DateInput?, notes: String?, priority: String?, url: String?
+        title: String, list: String?, due: DateInput?, notes: String?, priority: String?, url: String?,
+        tags: [String]?, parent: String?
     ) async throws -> [String: Any] {
         try await ensureAccess(.reminder)
+        let parentItem = try parent.flatMap { $0.isEmpty ? nil : try parentReminder($0) }
         let calendar: EKCalendar
-        if let list {
+        if let parentItem, let pc = parentItem.calendar {
+            if let list, try resolveCalendar(list, type: .reminder).calendarIdentifier != pc.calendarIdentifier {
+                throw ToolError.invalid("the parent reminder is in list '\(pc.title)'; a subtask must be in the same list")
+            }
+            calendar = pc
+        } else if let list {
             calendar = try resolveCalendar(list, type: .reminder)
         } else if let def = store.defaultCalendarForNewReminders() {
             calendar = def
@@ -283,6 +369,10 @@ actor EventKitService {
 
         do { try store.save(r, commit: true) } catch {
             throw ToolError.failed("could not save reminder: \(error.localizedDescription)")
+        }
+        if parentItem != nil || !(tags ?? []).isEmpty {
+            return try await applyExtras(
+                parent: parentItem.map { .some($0.calendarItemIdentifier) }, tags: tags, to: r)
         }
         return reminderInfo(r)
     }
@@ -310,9 +400,26 @@ actor EventKitService {
             r.calendar = target
         }
         if let completed = try args.bool("completed") { r.isCompleted = completed }
+        let tags = try args.stringList("tags")
+        var parent: String?? = nil
+        if args.has("parent") {
+            if args.isClear("parent") {
+                parent = .some(nil)
+            } else {
+                let p = try parentReminder(try args.requiredString("parent"))
+                if let pc = p.calendar, pc.calendarIdentifier != r.calendar?.calendarIdentifier {
+                    try requireWritable(pc)
+                    r.calendar = pc
+                }
+                parent = .some(p.calendarItemIdentifier)
+            }
+        }
 
         do { try store.save(r, commit: true) } catch {
             throw ToolError.failed("could not save reminder: \(error.localizedDescription)")
+        }
+        if args.has("tags") || parent != nil {
+            return try await applyExtras(parent: parent, tags: args.has("tags") ? (tags ?? []) : nil, to: r)
         }
         return reminderInfo(r)
     }
