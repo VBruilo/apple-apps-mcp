@@ -17,6 +17,20 @@ private let destructive = Tool.Annotations.destructive
 private let dateHelp = "Format: " + Dates.accepted + "."
 private let clearHelp = " Pass an empty string or null to clear it."
 
+/// Hard cap on reminder notes, so agents keep them short and split bigger tasks.
+private let maxReminderNotes = 200
+private let reminderNotesHelp =
+    "Optional. At most 1-2 short lines (max \(maxReminderNotes) characters), only what is needed to act."
+    + " No advice, tips, weak spots, 'if stuck' hints, lifestyle instructions or file paths."
+    + " For multi-step tasks create several reminders instead of a long note."
+
+private func checkReminderNotes(_ a: Args) throws {
+    guard let notes = try a.string("notes"), notes.count > maxReminderNotes else { return }
+    throw ToolError.invalid(
+        "'notes' is \(notes.count) characters, the limit is \(maxReminderNotes). "
+            + "Shorten it to the essentials, or split the task into several reminders with short notes.")
+}
+
 // MARK: - Catalog
 
 enum ToolCatalog {
@@ -56,13 +70,14 @@ enum ToolCatalog {
         Tool(
             name: "reminders_create",
             description:
-                "Create a reminder. A due date without time is all-day; a due date with time also gets a notification.",
+                "Create a reminder. A due date without time is all-day; a due date with time also gets a notification."
+                + " Keep it small: short title, short notes; split bigger tasks into several reminders.",
             inputSchema: object(
                 [
                     "title": string("Title of the reminder."),
                     "list": string("Target list (id or name). Default: the default list."),
                     "due": string("Due date. " + dateHelp),
-                    "notes": string("Notes."),
+                    "notes": string(reminderNotesHelp),
                     "priority": choice(["none", "low", "medium", "high"], "Priority."),
                     "url": string("A URL to attach."),
                 ], required: ["title"]), annotations: write),
@@ -76,7 +91,7 @@ enum ToolCatalog {
                     "title": string("New title."),
                     "list": string("Move to this list (id or name)."),
                     "due": string("New due date. " + dateHelp + clearHelp),
-                    "notes": string("New notes." + clearHelp),
+                    "notes": string("New notes. " + reminderNotesHelp + clearHelp),
                     "priority": choice(["none", "low", "medium", "high"], "New priority."),
                     "url": string("New URL." + clearHelp),
                     "completed": boolean("Mark as completed (true) or open (false)."),
@@ -169,10 +184,12 @@ enum ToolCatalog {
         case "reminders_get":
             result = try await ek.getReminder(id: try a.requiredString("id"))
         case "reminders_create":
+            try checkReminderNotes(a)
             result = try await ek.createReminder(
                 title: try a.requiredString("title"), list: try a.string("list"), due: try date("due"),
                 notes: try a.string("notes"), priority: try a.string("priority"), url: try a.string("url"))
         case "reminders_update":
+            try checkReminderNotes(a)
             result = try await ek.updateReminder(id: try a.requiredString("id"), args: a)
         case "reminders_delete":
             result = try await ek.deleteReminder(id: try a.requiredString("id"))
